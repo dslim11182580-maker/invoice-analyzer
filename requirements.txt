@@ -1,5 +1,5 @@
 streamlit
-openai
+google-generativeai
 pdf2image
 Pillow
 pandas
