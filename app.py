@@ -1,5 +1,5 @@
 import streamlit as st
-import openai
+import google.generativeai as genai
 import json
 import base64
 import tempfile
@@ -40,10 +40,6 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
-def encode_image(image_bytes):
-    return base64.b64encode(image_bytes).decode("utf-8")
-
-
 def pdf_to_image_bytes(pdf_bytes):
     try:
         import pdf2image
@@ -61,8 +57,12 @@ def pdf_to_image_bytes(pdf_bytes):
 
 
 def analyze_invoice(image_bytes, api_key):
-    client = openai.OpenAI(api_key=api_key)
-    b64 = encode_image(image_bytes)
+    genai.configure(api_key=api_key)
+    model = genai.GenerativeModel("gemini-1.5-flash")
+
+    from PIL import Image
+    img = Image.open(io.BytesIO(image_bytes))
+
     prompt = """
     이 인보이스 또는 세금계산서를 분석하여 아래 JSON만 반환하세요. 다른 텍스트는 절대 포함하지 마세요.
     {
@@ -81,24 +81,16 @@ def analyze_invoice(image_bytes, api_key):
     - 금액 숫자에 쉼표, 통화기호 제거
     - 날짜가 여러 개면 발행일 우선
     """
-    response = client.chat.completions.create(
-        model="gpt-4o",
-        messages=[{
-            "role": "user",
-            "content": [
-                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}", "detail": "high"}},
-                {"type": "text", "text": prompt}
-            ]
-        }],
-        max_tokens=600,
-        temperature=0
-    )
-    raw = response.choices[0].message.content.strip()
+
+    response = model.generate_content([prompt, img])
+    raw = response.text.strip()
+
     if "```" in raw:
         raw = raw.split("```")[1]
         if raw.startswith("json"):
             raw = raw[4:]
         raw = raw.split("```")[0].strip()
+
     return json.loads(raw)
 
 
@@ -120,10 +112,11 @@ def confidence_badge(conf):
     return f'<span class="{cls}">{text}</span>'
 
 
+# ── 사이드바 ──
 with st.sidebar:
     st.markdown("## ⚙️ 설정")
-    api_key = st.text_input("OpenAI API Key", type="password", placeholder="sk-...")
-    st.markdown("<a href='https://platform.openai.com/api-keys' target='_blank'>🔑 API 키 발급받기</a>", unsafe_allow_html=True)
+    api_key = st.text_input("Gemini API Key", type="password", placeholder="AIza...")
+    st.markdown("<a href='https://aistudio.google.com/app/apikey' target='_blank'>🔑 Gemini API 키 발급받기 (무료!)</a>", unsafe_allow_html=True)
     st.markdown("---")
     st.markdown("### 📌 사용 방법")
     st.markdown("1. API 키를 입력하세요\n2. 파일을 업로드하세요\n3. **분석 시작** 버튼 클릭\n4. 결과를 확인하세요")
@@ -148,6 +141,7 @@ with tab1:
         st.markdown('<div class="main-card">', unsafe_allow_html=True)
         st.markdown("### 📂 파일 업로드")
         uploaded = st.file_uploader("파일 업로드", type=["jpg", "jpeg", "png", "pdf", "webp"], key="single_upload", label_visibility="collapsed")
+        img_bytes = None
         if uploaded:
             raw_bytes = uploaded.read()
             if uploaded.type == "application/pdf":
@@ -164,7 +158,7 @@ with tab1:
         st.markdown("### 🔍 분석 결과")
         if uploaded and img_bytes:
             if not api_key:
-                st.warning("⚠️ 사이드바에서 API 키를 입력해주세요.")
+                st.warning("⚠️ 사이드바에서 Gemini API 키를 입력해주세요.")
             else:
                 if st.button("🚀 분석 시작", key="btn_single"):
                     with st.spinner("AI가 분석 중입니다..."):
@@ -227,8 +221,6 @@ with tab1:
                             st.download_button("📥 JSON 다운로드", data=json.dumps(result, ensure_ascii=False, indent=2), file_name=f"invoice_{Path(uploaded.name).stem}.json", mime="application/json", use_container_width=True)
                         except json.JSONDecodeError:
                             st.error("❌ 파싱 실패. 다시 시도해주세요.")
-                        except openai.AuthenticationError:
-                            st.error("❌ API 키가 올바르지 않습니다.")
                         except Exception as e:
                             st.error(f"❌ 오류: {str(e)}")
         else:
