@@ -58,7 +58,7 @@ def pdf_to_image_bytes(pdf_bytes):
 
 def analyze_invoice(image_bytes, api_key):
     genai.configure(api_key=api_key)
-    model = genai.GenerativeModel("gemini-1.5-flash")
+    model = genai.GenerativeModel("gemini-2.0-flash-exp")
 
     from PIL import Image
     img = Image.open(io.BytesIO(image_bytes))
